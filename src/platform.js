@@ -201,7 +201,22 @@ export const PLATFORMS = {
     forbidHeaders: Object.freeze([]),
     chatPath: '/zen/v1/chat/completions',
     configPath: '/zen/v1/models',
-    models: [],
+    /**
+     * 免费模型静态清单（2026-12-26 实测 /zen/v1/models 的 9 个免费文本模型）。
+     * 实时拉取成功时以实时清单为准；拉不到（网络抖动 / 超时）时回落到这张表，
+     * 这样模型选择器里「OpenCode Zen」这个组像 WorkBuddy 的组一样始终有内容。
+     */
+    models: [
+      { id: 'big-pickle', name: 'Big Pickle', efforts: true },
+      { id: 'mimo-v2.6-flash-free', name: 'MiMo-V2.6-Flash Free' },
+      { id: 'deepseek-v4.1-flash-free', name: 'DeepSeek V4.1 Flash Free', efforts: true },
+      { id: 'iceman-free', name: 'Iceman Free', efforts: true },
+      { id: 'nemotron-3.5-super-vl-free', name: 'Nemotron 3.5 Super VL Free', efforts: true, vision: true },
+      { id: 'nemotron-3.5-lightning-free', name: 'Nemotron 3.5 Lightning Free', efforts: true },
+      { id: 'hy4-flash-free', name: 'Hy4.1 flash Free', efforts: true },
+      { id: 'muse-ember-1.1-free', name: 'Muse Ember 1.1 Free', efforts: true },
+      { id: 'flint-v1.1-free', name: 'Flint 1.1 Free', efforts: true },
+    ],
     /** 标记这条路由是 OpenAI 兼容直连（不套 WorkBuddy 指纹头/会话 id/积分账本）。 */
     openaiCompat: true,
     /** 请求头里只发这几个，别把 WorkBuddy 那套指纹头带上去。 */

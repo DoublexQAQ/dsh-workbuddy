@@ -317,6 +317,33 @@ export function apply(ctx, config) {
     ctx.llm.registerModelDiscovery(ctx.fiber?.entry?.options?.id ?? name, async (request, signal) => {
       const route = resolveRoute(request?.provider, routes)
       const profile = profileFor(route)
+      // OpenCode Zen 直连车道：探测也走 Zen 的模型清单（只含免费模型），不碰 WorkBuddy 账号池。
+      if (profile?.openaiCompat === true) {
+        try {
+          const { apiKey } = readOpencodeKey({ config: adapterSettings, stateDir: resolvedStateDir })
+          const cache = adapter.deps.zenCache ?? (adapter.deps.zenCache = new Map())
+          const fetched = await fetchZenModels({ apiKey, cache, ttlMs: settings.catalogTtlMs, signal })
+          if (Array.isArray(fetched?.rows) && fetched.rows.length > 0) {
+            return fetched.rows.map(row => ({
+              id: row.id,
+              name: row.name,
+              description: row.description,
+              contextWindow: row.contextWindow,
+              maxTokens: row.maxOutput,
+              inputModalities: row.vision === true ? ['text', 'image'] : ['text'],
+            }))
+          }
+        } catch (error) {
+          logger.debug?.(`workbuddy: opencode 模型探测失败（${error instanceof Error ? error.message : String(error)}），回落到静态表`)
+        }
+        return (profile.models ?? []).map(entry => ({
+          id: entry.id,
+          name: `${entry.name} · 免费`,
+          contextWindow: Number(entry.contextWindow) || Number(settings.contextWindow) || undefined,
+          maxTokens: Number(entry.maxOutput) || Number(settings.maxTokens) || undefined,
+          inputModalities: entry.vision ? ['text', 'image'] : ['text'],
+        }))
+      }
       const session = sessionFor(route)
       const discovered = []
       let rows = []

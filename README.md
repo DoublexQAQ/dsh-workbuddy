@@ -227,7 +227,17 @@ config:
 
 ## 版本
 
-### 2.2.1（当前）
+### 2.2.2（当前）
+
+- opencode 路由的免费模型在模型选择器里**和 WorkBuddy 一样整组显示**：
+  - 静态回落表补齐 9 个免费模型（原先 `models: []`，拉不到 Zen 清单时整组是空的，
+    选择器里什么都看不到）——现在断网/超时也稳定显示「OpenCode Zen」这一组 9 个免费模型
+  - `listModels('opencode')` 的静态行也统一带「· 免费」和「免费 · 可调思考」描述，
+    与实时拉取的清单同样式
+  - 模型探测（`registerModelDiscovery`）遇到 opencode 路由直接读 Zen 清单 / 静态表，
+    不再去碰 WorkBuddy 账号池的 `ensureAuth`（那条路对 opencode 必然失败）
+
+### 2.2.1
 
 - opencode 路由**只列免费模型**：模型清单在 `/zen/v1/models` 上先按
   「文本聊天模型 + `cost.text` 输入/输出价都为 0」过滤，只剩 9 个免费模型

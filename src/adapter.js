@@ -107,11 +107,15 @@ export class WorkBuddyAdapter {
    */
   async listModels(provider) {
     const profile = this.deps.profileFor(provider)
+    const zen = profile?.openaiCompat === true
     const staticRows = (profile?.models ?? []).map(entry => ({
       provider,
       id: entry.id,
-      name: entry.name,
-      description: entry.efforts ? '思考强度可调 · 倍率未知' : undefined,
+      // Zen 的静态回落行也按免费模型显示（清单只收免费模型）。
+      name: zen ? `${entry.name} · 免费` : entry.name,
+      description: zen
+        ? `免费${entry.efforts ? ' · 可调思考' : ''}${entry.vision ? ' · 视觉' : ''}`
+        : (entry.efforts ? '思考强度可调 · 倍率未知' : undefined),
       inputModalities: entry.vision ? ['text', 'image'] : ['text'],
     }))
     const rows = await this.catalogRows(provider)
@@ -123,8 +127,8 @@ export class WorkBuddyAdapter {
         provider,
         id: row.id,
         // Zen 行没有 WorkBuddy 积分倍率：免费标「免费」，付费只写名字（美元价放 description）。
-        name: profile?.openaiCompat === true ? zenDisplayName(row) : displayName(row),
-        description: profile?.openaiCompat === true
+        name: zen ? zenDisplayName(row) : displayName(row),
+        description: zen
           ? zenDescription(row)
           : displayDescription(row),
         inputModalities: row.vision === true ? ['text', 'image'] : ['text'],
