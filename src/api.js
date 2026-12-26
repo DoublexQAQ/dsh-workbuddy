@@ -16,6 +16,7 @@
  */
 
 import { cstParts } from './schedule.js'
+import { clearOpencodeKey, readOpencodeKey, writeOpencodeKey } from './opencode.js'
 
 export const API_PREFIX = '/api/workbuddy'
 // 导入 50 个账号的 JWT（每个约 1.5KB）会超过 64KB；上限放宽到 512KB。
@@ -149,12 +150,19 @@ export class LoginCoordinator {
  * @param {object} [deps.config]
  */
 export function createApiHandler(deps) {
-  const { accounts, logins = {}, routeNameFor = platform => platform, runTask, catalog, importAccounts, invalidate, logger, config } = deps
+  const { accounts, logins = {}, routeNameFor = platform => platform, runTask, catalog, importAccounts, invalidate, logger, config, stateDir, opencode } = deps
 
   /** 请求里带 `route` 就用对应协调器；缺省用国内（历史行为）。 */
   const coordinatorFor = value => {
     const platform = value === 'workbuddy' || value === 'codebuddy' ? value : 'codebuddy'
     return { platform, coordinator: logins[platform] }
+  }
+
+  /** OpenCode Zen 的状态（只有 hasKey/source，绝不下发 key 本身）。 */
+  const opencodeStatus = () => {
+    if (typeof opencode === 'function') return opencode()
+    const probe = readOpencodeKey({ config, stateDir })
+    return { hasKey: probe.apiKey !== undefined && probe.apiKey !== '', source: probe.source }
   }
 
   return async function handle(req, res) {
@@ -176,9 +184,10 @@ export function createApiHandler(deps) {
         sendJson(res, 200, {
           ...accounts.view(),
           now: cstParts(),
-          // 告诉页面两条路由各自的**实际注册名**（routeNames 改名后 UI 要跟着走）。
-          routeNames: { codebuddy: routeNameFor('codebuddy'), workbuddy: routeNameFor('workbuddy') },
+          // 告诉页面各条路由各自的**实际注册名**（routeNames 改名后 UI 要跟着走）。
+          routeNames: { codebuddy: routeNameFor('codebuddy'), workbuddy: routeNameFor('workbuddy'), opencode: routeNameFor('opencode') },
           autoLogin: config?.autoLogin !== false,
+          opencode: opencodeStatus(),
         })
         return
       }
@@ -309,6 +318,26 @@ export function createApiHandler(deps) {
       if (method === 'POST' && route === '/tasks') {
         const result = await runTask({ account: body.id === undefined ? undefined : accounts.byId(String(body.id)), kind: 'tasks' })
         sendJson(res, 200, { ok: true, result, ...accounts.view() })
+        return
+      }
+
+      // ── OpenCode Zen 直连车道 ────────────────────────────────────────────
+      // 它不用 WorkBuddy 账号池，只存一个 opencode API key（落盘 0600）。
+      if (method === 'POST' && route === '/opencode/key') {
+        const apiKey = String(body.apiKey ?? '').trim()
+        if (apiKey === '') {
+          sendJson(res, 400, { error: 'apiKey 不能为空' })
+          return
+        }
+        writeOpencodeKey(stateDir, apiKey)
+        invalidate?.()
+        sendJson(res, 200, { ok: true, ...accounts.view(), opencode: opencodeStatus() })
+        return
+      }
+      if (method === 'POST' && route === '/opencode/clear') {
+        clearOpencodeKey(stateDir)
+        invalidate?.()
+        sendJson(res, 200, { ok: true, ...accounts.view(), opencode: opencodeStatus() })
         return
       }
 

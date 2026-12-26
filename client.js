@@ -172,6 +172,17 @@ window.__ModuleLoader__.load({
         panelClose: '关闭',
         hbLockHint: '拖动可移动 · 双击锁定位置',
         hbUnlockHint: '已锁定 · 双击解锁并回到默认位置',
+        opencodeTitle: 'OpenCode Zen（直连车道）',
+        opencodeHint: 'OpenCode 官方模型网关（opencode.ai/zen）：OpenAI 兼容接口，含多个免费模型。在 opencode.ai 后台领一个 API key 填进这里保存即可（本地落盘 0600），模型会以「OpenCode Zen」分组出现在 DSH 模型选择器里。',
+        opencodeReady: '已配置 API key',
+        opencodeMissing: '还没有 API key',
+        opencodeSource: '来源：{source}',
+        opencodeKeyLabel: 'OpenCode API key',
+        opencodeKeyPlaceholder: 'sk-…（在 opencode.ai/zen 后台领取）',
+        opencodeSave: '保存 key',
+        opencodeClear: '移除 key',
+        opencodeSaved: 'OpenCode API key 已保存',
+        opencodeCleared: 'OpenCode API key 已移除',
       },
       en: {
         'meta.title': 'WorkBuddy accounts',
@@ -314,6 +325,17 @@ window.__ModuleLoader__.load({
         panelClose: 'Close',
         hbLockHint: 'Drag to move · double-click to lock',
         hbUnlockHint: 'Locked · double-click to unlock and reset',
+        opencodeTitle: 'OpenCode Zen (direct lane)',
+        opencodeHint: 'OpenCode\'s official model gateway (opencode.ai/zen): OpenAI-compatible, with several free models. Get an API key from opencode.ai and paste it here (stored locally, 0600). Its models appear in the DSH model picker under "OpenCode Zen".',
+        opencodeReady: 'API key configured',
+        opencodeMissing: 'no API key yet',
+        opencodeSource: 'source: {source}',
+        opencodeKeyLabel: 'OpenCode API key',
+        opencodeKeyPlaceholder: 'sk-… (get one at opencode.ai/zen)',
+        opencodeSave: 'Save key',
+        opencodeClear: 'Remove key',
+        opencodeSaved: 'OpenCode API key saved',
+        opencodeCleared: 'OpenCode API key removed',
       },
     }
 
@@ -547,6 +569,8 @@ window.__ModuleLoader__.load({
       const [chainDraft, setChainDraft] = useState(undefined)
       const [pickerOpen, setPickerOpen] = useState(false)
       const [gateDraft, setGateDraft] = useState(undefined)
+      // OpenCode Zen API key 输入草稿（undefined = 未编辑）。
+      const [opencodeDraft, setOpencodeDraft] = useState(undefined)
       const pollRef = useRef(undefined)
       // 面板随时会被关掉（SettingsPage 卸载），async 回调 await 之后不能再往里写状态。
       const mounted = useRef(true)
@@ -1143,6 +1167,61 @@ window.__ModuleLoader__.load({
               ? h('p', { className: 'wbk-sub' }, key === 'workbuddy' ? t('emptyIntl') : t('emptyCn'))
               : rows.map((account, index) => accountRow(account, index))))
         })(),
+
+        // ── OpenCode Zen 直连车道：只存一个 API key（在 opencode.ai 后台领取）──
+        h('div', { className: 'wbk-card' },
+          h('p', { className: 'wbk-title' }, t('opencodeTitle')),
+          h('p', { className: 'wbk-sub' }, t('opencodeHint')),
+          h('div', { className: 'wbk-meta' },
+            h('span', { className: state.opencode?.hasKey === true ? 'wbk-tag wbk-tag-active' : 'wbk-tag wbk-tag-warn' },
+              state.opencode?.hasKey === true ? t('opencodeReady') : t('opencodeMissing')),
+            state.opencode?.source !== undefined ? h('span', { className: 'wbk-sub' }, t('opencodeSource', { source: state.opencode.source })) : null),
+          h('div', { className: 'wbk-field' },
+            h('span', null, t('opencodeKeyLabel')),
+            h('input', {
+              className: 'wbk-input',
+              type: 'password',
+              placeholder: t('opencodeKeyPlaceholder'),
+              value: opencodeDraft ?? '',
+              onChange: event => setOpencodeDraft(event.target.value),
+            })),
+          h('div', { className: 'wbk-row' },
+            h('button', {
+              className: 'wbk-btn wbk-btn-primary',
+              disabled: busy !== undefined || String(opencodeDraft ?? '').trim() === '',
+              onClick: async () => {
+                setBusy('opencode')
+                setMessage(undefined)
+                try {
+                  const payload = await call('/opencode/key', { body: { apiKey: String(opencodeDraft).trim() } })
+                  if (payload?.accounts !== undefined) setState(current => ({ ...(current ?? {}), ...payload }))
+                  setOpencodeDraft(undefined)
+                  setMessage({ tone: 'ok', text: t('opencodeSaved') })
+                } catch (cause) {
+                  setMessage({ tone: 'err', text: t('saveFailed', { reason: cause instanceof Error ? cause.message : String(cause) }) })
+                } finally {
+                  if (mounted.current === true) setBusy(undefined)
+                }
+              },
+            }, busy === 'opencode' ? t('working') : t('opencodeSave')),
+            state.opencode?.hasKey === true
+              ? h('button', {
+                  className: 'wbk-btn wbk-btn-danger',
+                  disabled: busy !== undefined,
+                  onClick: async () => {
+                    setBusy('opencode')
+                    try {
+                      const payload = await call('/opencode/clear', { body: {} })
+                      if (payload?.accounts !== undefined) setState(current => ({ ...(current ?? {}), ...payload }))
+                      setMessage({ tone: 'ok', text: t('opencodeCleared') })
+                    } catch (cause) {
+                      setMessage({ tone: 'err', text: t('saveFailed', { reason: cause instanceof Error ? cause.message : String(cause) }) })
+                    } finally {
+                      if (mounted.current === true) setBusy(undefined)
+                    }
+                  },
+                }, t('opencodeClear'))
+              : null)),
 
         h('div', { className: 'wbk-card' },
           h('div', { className: 'wbk-between' },

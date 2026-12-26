@@ -26,6 +26,7 @@ import { needsVision, padEmptyMessages, repairToolPairing, toChatMessages, toToo
 import { sanitizeOutbound } from './sanitize.js'
 import { readChatStream } from './stream.js'
 import { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_OUTPUT, EFFORT_MAP, PLATFORMS } from './platform.js'
+import { fetchZenModels, zenBody, zenDisplayName } from './opencode.js'
 
 /** 模型 id 尾部可能带着 `(high)` 之类的档位后缀，查表前先剥掉。 */
 export function baseModelId(model) {
@@ -121,8 +122,11 @@ export class WorkBuddyAdapter {
       .map(row => ({
         provider,
         id: row.id,
-        name: displayName(row),
-        description: displayDescription(row),
+        // Zen 行没有 WorkBuddy 积分倍率：免费标「免费」，付费只写名字（美元价放 description）。
+        name: profile?.openaiCompat === true ? zenDisplayName(row) : displayName(row),
+        description: profile?.openaiCompat === true
+          ? zenDescription(row)
+          : displayDescription(row),
         inputModalities: row.vision === true ? ['text', 'image'] : ['text'],
       }))
   }
@@ -130,10 +134,25 @@ export class WorkBuddyAdapter {
   /**
    * 取本路由当前账号可见的上游模型目录（带缓存；没有账号或取不到就回落静态表）。
    *
+   * OpenCode Zen 是直连 OpenAI 兼容网关，没有「账号池」——模型清单直接从 Zen 的
+   * `/zen/v1/models` 拉（需要 key 才有免费额度），行形状统一成插件内部行。
+   *
    * @param {string} provider
    * @returns {Promise<object[]>}
    */
   async catalogRows(provider) {
+    const profile = this.deps.profileFor(provider)
+    if (profile?.openaiCompat === true) {
+      const cache = this.deps.zenCache ?? (this.deps.zenCache = new Map())
+      try {
+        const { apiKey } = this.deps.opencodeKey?.() ?? {}
+        const fetched = await this.deps.zenModels?.({ apiKey, cache, ttlMs: this.deps.config.catalogTtlMs })
+          ?? await fetchZenModels({ apiKey, cache, ttlMs: this.deps.config.catalogTtlMs })
+        return Array.isArray(fetched?.rows) ? fetched.rows : []
+      } catch {
+        return []
+      }
+    }
     const catalog = this.deps.catalog
     const accounts = this.deps.accounts
     if (catalog === undefined || accounts === undefined) return []
@@ -244,6 +263,11 @@ export class WorkBuddyAdapter {
     const profile = this.deps.profileFor(provider)
     if (profile === undefined) {
       yield errorChunk(`unknown provider route "${provider}"`, 'CLIENT')
+      return
+    }
+    // OpenCode Zen：标准 OpenAI 兼容直连，不套 WorkBuddy 账号池/指纹/积分账本。
+    if (profile.openaiCompat === true) {
+      yield* this.runZenStream(options, profile)
       return
     }
     const session = this.deps.sessionFor(provider)
@@ -524,6 +548,102 @@ export class WorkBuddyAdapter {
       yield { type: 'finish', reason: { kind: 'error', failure } }
     }
   }
+
+  /**
+   * OpenCode Zen 车道：标准 OpenAI 兼容请求，不碰 WorkBuddy 账号池 / 指纹头 / 积分账本。
+   *
+   * 鉴权用 `~/.dsh-workbuddy/opencode.json`（或 OPENCODE_API_KEY / config.opencodeApiKey）里的
+   * API key。没 key 直接给一句可行动的提示，而不是让上游回 401。
+   *
+   * @param {object} options
+   * @param {object} profile
+   */
+  async * runZenStream(options, profile) {
+    const { apiKey } = this.deps.opencodeKey?.() ?? {}
+    if (typeof apiKey !== 'string' || apiKey === '') {
+      yield errorChunk(
+        '还没有配置 OpenCode API key：打开「设置 → WorkBuddy 账号」填一个（在 opencode.ai 后台领取），'
+        + '或设环境变量 OPENCODE_API_KEY',
+        'CREDENTIAL',
+      )
+      return
+    }
+    const requestedModel = baseModelId(options.model)
+    const entry = (profile.models ?? []).find(candidate => candidate.id === requestedModel)
+    const repaired = repairToolPairing(options.messages ?? [])
+    const projected = toChatMessages(repaired)
+    const messages = [...projected]
+    if (typeof options.system === 'string' && options.system !== '') {
+      const first = messages[0]
+      if (first?.role === 'system') messages[0] = { role: 'system', content: `${options.system}\n\n${first.content}` }
+      else messages.unshift({ role: 'system', content: options.system })
+    }
+    const tools = toToolDefs(options.tools ?? [])
+    const maxTokens = Number(options.maxTokens) || Number(entry?.maxOutput) || Number(this.deps.config.maxTokens) || undefined
+    const body = zenBody(profile, {
+      model: requestedModel,
+      messages: padEmptyMessages(messages),
+      tools,
+      temperature: options.temperature,
+      maxTokens,
+      reasoningEffort: typeof options.reasoningEffort === 'string' ? (EFFORT_MAP[options.reasoningEffort] ?? options.reasoningEffort) : undefined,
+    })
+    const headers = {
+      authorization: `Bearer ${apiKey}`,
+      'content-type': 'application/json',
+      accept: 'text/event-stream',
+    }
+    try {
+      const response = await openStream({
+        url: `${profile.endpoint}${profile.chatPath}`,
+        method: 'POST',
+        headers,
+        body,
+        signal: options.signal,
+        timeoutMs: Number(this.deps.config.requestTimeoutMs ?? 120_000),
+        gzipThresholdBytes: 0,
+        keepAlive: this.deps.config.keepAlive !== false,
+      })
+      const reader = readChatStream(response.lines, {})
+      let last
+      while (true) {
+        const row = await reader.next()
+        if (row.done === true) {
+          last = row.value
+          break
+        }
+        yield row.value
+      }
+      if (last !== undefined && last.sawText !== true && last.sawReasoning !== true && last.sawToolCall !== true && last.sawFinish !== true) {
+        yield errorChunk('opencode zen answered 200 with no stream frames', 'EMPTY_RESPONSE')
+      }
+    } catch (error) {
+      if (options.signal?.aborted === true) {
+        yield abortChunk('aborted', error)
+        return
+      }
+      const failure = toLlmFailure(error)
+      // 免费额度用尽（429 FreeUsageLimitError）给一句可行动的话，别把上游英文原文糊上去。
+      if (/FreeUsageLimitError|Free usage limit/i.test(failure.message)) {
+        yield { type: 'finish', reason: { kind: 'error', failure: { ...failure, message: 'OpenCode Zen 免费额度已用完（订阅 OpenCode Go 或换付费模型）' } } }
+        return
+      }
+      yield { type: 'finish', reason: { kind: 'error', failure } }
+    }
+  }
+}
+
+/** Zen 行的说明：免费/美元价 + 上下文 + 思考/工具能力。 */
+function zenDescription(row) {
+  const parts = []
+  if (row?.free === true) parts.push('免费')
+  else if (Number.isFinite(Number(row?.inputPrice)) && Number.isFinite(Number(row?.outputPrice))) {
+    parts.push(`$${row.inputPrice}/M 入 · $${row.outputPrice}/M 出`)
+  }
+  if (row?.contextWindow !== undefined) parts.push(`上下文 ${Math.round(row.contextWindow / 1000)}K`)
+  if (row?.thinking === true) parts.push('可调思考')
+  if (row?.vision === true) parts.push('视觉')
+  return parts.join(' · ') || undefined
 }
 
 /** 把上游的默认思考档归一成我们声明的三个 id 之一。 */

@@ -51,6 +51,11 @@ git clone https://github.com/DoublexQAQ/dsh-workbuddy.git
    也能拷给别家网关或做备份。
 3. **选模型**：设置 → 模型，选 `codebuddy` 路由下的模型（海外的选 `workbuddy`）。
 4. **想白嫖就先挑免费的**：`Hy3`、`Step-5-Preview`（名字里就写着「免费」）。
+5. **OpenCode Zen（2.2 新增）**：设置 → WorkBuddy 账号 → 「OpenCode Zen」填一个
+   `opencode.ai` 后台领的 API key（存 `~/.dsh-workbuddy/opencode.json`，0600），
+   模型选择器里就会出现 `opencode` 路由的一组模型（免费模型名字带「免费」，如
+   `Big Pickle · 免费`、`Hy4.1 flash Free · 免费`），直接选来聊即可。这条车道是
+   OpenAI 兼容直连，**不套** WorkBuddy 那套官方客户端指纹，也不进积分账本。
 
 积分与余额按平台分别处理：**国内**有签到 / 连登 / 抽奖 / 活跃上报的完整闭环；
 **国际版**能查余额（实测在 `www.workbuddy.ai` 的计费接口），签到接口存在但该账号
@@ -222,7 +227,18 @@ config:
 
 ## 版本
 
-### 2.1.3（当前）
+### 2.2.0（当前）
+
+- 新增 OpenCode Zen 直连车道（`opencode` 路由）：opencode.ai/zen 官方 OpenAI 兼容网关，
+  设置页填 API key 即用；模型清单实时从 `/zen/v1/models` 拉取（文本聊天模型 93 个，
+  其中 9 个免费：Big Pickle、Hy4.1 flash Free、MiMo-V2.6-Flash Free、DeepSeek V4.1 Flash Free 等）
+- 这条车道独立于 WorkBuddy 账号池/积分/指纹：只发 `Authorization: Bearer`，不套
+  WorkBuddy 的 x-product / x-ide-* / b3 / 会话 id 族
+- 模型行从 `cost.text.input/output.price` 判免费（只认真正带文本计价段的模型；
+  纯音频/图片/视频模型不再被误判成免费）
+- 免费额度用尽（429 `FreeUsageLimitError`）归一成一句人话，无 key 时给出可行动提示
+
+### 2.1.3
 
 - 修复：签到失败（401 / 网络抖动）被记成「今天已完成」，这个号当天的 100 分彻底错过
 - 修复：`refreshAccount` 在 401 场景下的假成功——JWT 的 `exp` 看着没到期就直接返回

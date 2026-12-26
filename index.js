@@ -31,6 +31,8 @@ import { runGrowthTasks } from './src/tasks.js'
 import { DailyScheduler, cstParts } from './src/schedule.js'
 import { PLATFORMS, ROUTES as ALL_ROUTES, UPSTREAM_CODES } from './src/platform.js'
 import { warmUp } from './src/dnsfix.js'
+import { readOpencodeKey } from './src/opencode.js'
+import { fetchZenModels } from './src/opencode.js'
 
 export const name = 'dsh-workbuddy'
 
@@ -264,7 +266,19 @@ export function apply(ctx, config) {
       : { words: [...(settings.sanitize?.words ?? []), ...localSanitize.words] }),
   }
   const adapterSettings = { ...settings, sanitize }
-  const adapter = new WorkBuddyAdapter({ profileFor, sessionFor, identityFor, accounts, catalog, config: adapterSettings, logger, record })
+  const adapter = new WorkBuddyAdapter({
+    profileFor,
+    sessionFor,
+    identityFor,
+    accounts,
+    catalog,
+    config: adapterSettings,
+    logger,
+    record,
+    // OpenCode Zen 直连车道：key 读取 + 模型清单（带缓存）。
+    opencodeKey: () => readOpencodeKey({ config: adapterSettings, stateDir: resolvedStateDir }),
+    zenCache: new Map(),
+  })
 
   // ── 模型车道注册 ────────────────────────────────────────────────────────────
   // 逐条注册：一条路由被别的插件占了（DUPLICATE_ADAPTER），只跳过它，
@@ -666,6 +680,8 @@ export function apply(ctx, config) {
   /** 每个**已启用**的平台路由一个登录协调器；页面用平台名（codebuddy / workbuddy）点名。 */
   const logins = {}
   for (const platform of ALL_ROUTES) {
+    // OpenCode Zen 用 API key，不走 OAuth 浏览器登录流程，不建登录协调器。
+    if (PLATFORMS[platform]?.openaiCompat === true) continue
     const route = nameFor(platform)
     if (routes.includes(route) !== true) continue
     logins[platform] = new LoginCoordinator({
@@ -707,6 +723,33 @@ export function apply(ctx, config) {
    * @param {{force?: boolean}} [options]
    */
   async function catalogView(options = {}) {
+    // OpenCode Zen 直连车道：模型表来自 Zen 自己的 /zen/v1/models（带缓存，免费标记从 cost 读）。
+    if (options.route === 'opencode' || (options.route === undefined && accounts.enabled(growthRoute).length === 0
+      && accounts.enabled(nameFor('workbuddy')).length === 0)) {
+      try {
+        const { apiKey } = readOpencodeKey({ config: adapterSettings, stateDir: resolvedStateDir })
+        const cache = adapter.deps.zenCache ?? (adapter.deps.zenCache = new Map())
+        const fetched = await fetchZenModels({ apiKey, cache, ttlMs: settings.catalogTtlMs })
+        return {
+          route: 'opencode',
+          at: fetched.at,
+          rows: (fetched.rows ?? []).map(row => ({
+            id: row.id,
+            name: row.name,
+            credits: row.credits,
+            free: row.free === true,
+            contextWindow: row.contextWindow,
+            maxOutput: row.maxOutput,
+            vendor: row.vendor,
+            thinking: row.thinking === true,
+            thinkingMandatory: row.thinkingMandatory === true,
+            vision: row.vision === true,
+          })),
+        }
+      } catch (error) {
+        return { route: 'opencode', rows: [], error: error instanceof Error ? error.message : String(error), at: Date.now() }
+      }
+    }
     const route = accounts.enabled(growthRoute).length > 0
       ? growthRoute
       : routes.find(candidate => accounts.enabled(candidate).length > 0)
@@ -752,6 +795,11 @@ export function apply(ctx, config) {
           invalidate: invalidateCatalog,
           logger,
           config: settings,
+          stateDir: resolvedStateDir,
+          opencode: () => {
+            const probe = readOpencodeKey({ config: adapterSettings, stateDir: resolvedStateDir })
+            return { hasKey: probe.apiKey !== undefined && probe.apiKey !== '', source: probe.source }
+          },
         }),
       })
       ctx.effect(() => () => dispose(), 'dsh-workbuddy: settings api')

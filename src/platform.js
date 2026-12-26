@@ -176,6 +176,37 @@ export const PLATFORMS = {
     configPath: '/v3/config?repos=',
     models: CN_MODELS,
   },
+  /**
+   * OpenCode Zen（opencode 官方模型网关，https://opencode.ai/docs/zen）。
+   * 标准 OpenAI 兼容：`POST /zen/v1/chat/completions`，鉴权是 `Authorization: Bearer <opencode-api-key>`。
+   * 模型清单 `GET /zen/v1/models` 返回 140+ 个（含免费模型：big-pickle / hy4-flash-free 等）。
+   * 免费档仍需官方 API key（无 key 走匿名 → 429 FreeUsageLimitError）。
+   * 这条路由**不走 WorkBuddy 的账号池/积分/指纹机制**：不需要 x-device-token，不伪造 UA，
+   * 用户自己在 OpenCode 后台领一个 API key 填进来即可。
+   */
+  opencode: {
+    route: 'opencode',
+    label: 'OpenCode Zen',
+    endpoint: 'https://opencode.ai',
+    platform: 'opencode',
+    defaultSessionFile: '.opencode-session.json',
+    defaultDeviceTokenFile: '',
+    userAgent: undefined,
+    product: 'SaaS',
+    productVersion: undefined,
+    ideType: undefined,
+    ideName: undefined,
+    ideVersion: undefined,
+    deviceToken: false,
+    forbidHeaders: Object.freeze([]),
+    chatPath: '/zen/v1/chat/completions',
+    configPath: '/zen/v1/models',
+    models: [],
+    /** 标记这条路由是 OpenAI 兼容直连（不套 WorkBuddy 指纹头/会话 id/积分账本）。 */
+    openaiCompat: true,
+    /** 请求头里只发这几个，别把 WorkBuddy 那套指纹头带上去。 */
+    openaiHeaders: true,
+  },
 }
 
 /** 注册进 DSH 的全部 provider 路由。 */

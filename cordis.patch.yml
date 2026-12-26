@@ -10,12 +10,13 @@
     - id: dsh-workbuddy
       name: 'dsh-workbuddy'
       config:
-        # 注册哪两条平台路由；只用一个平台就删掉另一条。
+        # 注册哪些平台路由；只用一个平台就删掉其余几条。
         # 如果路由名已被别的插件占用，可用 routeNames 改名：
         #   routeNames: { codebuddy: 'my-codebuddy' }
         routes:
           - workbuddy
           - codebuddy
+          - opencode
         # 凭据失效时自动开一次浏览器完成官方 SSO 授权（URL 同时写进日志）。
         # 设 false 则只在设置页里显示授权链接，不自动弹浏览器。
         autoLogin: true

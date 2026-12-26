@@ -89,6 +89,17 @@ export function buildHeaders({ profile, auth, deviceToken, session, stream, gzip
     headers[name] = String(value)
   }
 
+  // OpenCode Zen 这条路由是标准 OpenAI 兼容接口：只发 Authorization + content-type + accept，
+  // 不能带 WorkBuddy 的 x-product / x-ide-* / b3 / 会话族指纹头（对方根本不认，反而是特征差异）。
+  if (profile?.openaiCompat === true) {
+    put('authorization', auth?.accessToken ? `Bearer ${auth.accessToken}` : undefined)
+    for (const [name, value] of Object.entries(extra ?? {})) put(name, value)
+    put('content-type', 'application/json')
+    put('accept', stream ? 'text/event-stream' : 'application/json')
+    if (gzip) put('content-encoding', 'gzip')
+    return headers
+  }
+
   put('user-agent', userAgent ?? profile.userAgent)
   put('x-product', profile.product)
   put('x-product-version', profile.productVersion)
