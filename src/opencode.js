@@ -108,6 +108,7 @@ export async function fetchZenModels({ apiKey, ttlMs = 10 * 60_000, signal, cach
   const rows = (Array.isArray(response.json?.data) ? response.json.data : [])
     .filter(row => row !== null && typeof row === 'object' && typeof row.id === 'string' && row.id !== '')
     .filter(row => isChatModel(row))
+    .filter(row => isFreeZenModel(row))
     .map(normalizeZenRow)
   const value = { rows, at: Date.now() }
   if (cache !== undefined) cache.set(key, value)
@@ -163,6 +164,18 @@ export function isChatModel(row) {
   // 有 cost 结构时必须带 text 段（纯音频/图片/视频模型的 cost 里只有 audio/image/video）。
   if (row.cost !== undefined && (row.cost === null || typeof row.cost !== 'object' || row.cost.text === undefined)) return false
   return true
+}
+
+/**
+ * 只保留**免费**的 Zen 模型：用户只要免费模型，付费模型不进选择器。
+ * 判据与 normalizeZenRow 一致：必须有文本计价段，且 input/output 价格都为 0。
+ */
+export function isFreeZenModel(row) {
+  const price = row?.cost?.text
+  if (price === undefined || price === null) return false
+  const inputPrice = Number(price?.input?.price ?? NaN)
+  const outputPrice = Number(price?.output?.price ?? NaN)
+  return Number.isFinite(inputPrice) && Number.isFinite(outputPrice) && inputPrice === 0 && outputPrice === 0
 }
 
 /** 供选择器显示的 Zen 行（名字后带免费/付费标记）。 */

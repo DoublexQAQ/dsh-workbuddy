@@ -53,7 +53,7 @@ git clone https://github.com/DoublexQAQ/dsh-workbuddy.git
 4. **想白嫖就先挑免费的**：`Hy3`、`Step-5-Preview`（名字里就写着「免费」）。
 5. **OpenCode Zen（2.2 新增）**：设置 → WorkBuddy 账号 → 「OpenCode Zen」填一个
    `opencode.ai` 后台领的 API key（存 `~/.dsh-workbuddy/opencode.json`，0600），
-   模型选择器里就会出现 `opencode` 路由的一组模型（免费模型名字带「免费」，如
+   模型选择器里就会出现 `opencode` 路由的一组模型（**只列免费模型**，如
    `Big Pickle · 免费`、`Hy4.1 flash Free · 免费`），直接选来聊即可。这条车道是
    OpenAI 兼容直连，**不套** WorkBuddy 那套官方客户端指纹，也不进积分账本。
 
@@ -227,7 +227,17 @@ config:
 
 ## 版本
 
-### 2.2.0（当前）
+### 2.2.1（当前）
+
+- opencode 路由**只列免费模型**：模型清单在 `/zen/v1/models` 上先按
+  「文本聊天模型 + `cost.text` 输入/输出价都为 0」过滤，只剩 9 个免费模型
+  （big-pickle、mimo-v2.6-flash-free、deepseek-v4.1-flash-free、iceman-free、
+  nemotron-3.5-super-vl-free、nemotron-3.5-lightning-free、hy4-flash-free、
+  muse-ember-1.1-free、flint-v1.1-free）
+- 发送前再拦一次：手填/历史配置里的付费模型 id 直接报错并列出可用的免费模型
+- 设置页提示同步改成「只列免费模型」
+
+### 2.2.0
 
 - 新增 OpenCode Zen 直连车道（`opencode` 路由）：opencode.ai/zen 官方 OpenAI 兼容网关，
   设置页填 API key 即用；模型清单实时从 `/zen/v1/models` 拉取（文本聊天模型 93 个，

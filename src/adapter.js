@@ -569,6 +569,21 @@ export class WorkBuddyAdapter {
       return
     }
     const requestedModel = baseModelId(options.model)
+    // 这条车道只跑免费模型：模型清单本身已经过滤成免费，这里再拦一次
+    // （用户手填/历史配置里的付费模型 id 不该悄悄扣钱）。
+    try {
+      const freeRows = await this.catalogRows(provider)
+      if (freeRows.length > 0 && freeRows.some(row => row.id === requestedModel) !== true) {
+        yield errorChunk(
+          `opencode 路由只允许免费模型：${requestedModel} 不是免费模型（或已下架）。`
+          + `可选：${freeRows.slice(0, 8).map(row => row.id).join('、')}${freeRows.length > 8 ? ' 等' : ''}`,
+          'CLIENT',
+        )
+        return
+      }
+    } catch {
+      /* 清单拉不到就不拦，让上游自己判 */
+    }
     const entry = (profile.models ?? []).find(candidate => candidate.id === requestedModel)
     const repaired = repairToolPairing(options.messages ?? [])
     const projected = toChatMessages(repaired)
